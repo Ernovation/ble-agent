@@ -1,6 +1,7 @@
+package protocol
+
 // Package protocol defines all MQTT message types, topic conventions and
 // helper functions shared by the BLE agent and the central controller.
-package protocol
 
 import (
 	"encoding/json"

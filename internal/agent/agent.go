@@ -7,9 +7,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/Ernovation/ble-agent/internal/protocol"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"github.com/google/uuid"
-	"github.com/Ernovation/ble-agent/internal/protocol"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -17,13 +17,13 @@ const agentVersion = "1.0.0"
 
 // Config holds the full agent configuration, typically loaded from YAML.
 type Config struct {
-	AgentID   string     `yaml:"agent_id"`   // Defaults to hostname if empty.
-	Adapter   string     `yaml:"adapter"`    // BlueZ adapter, e.g. "hci0".
-	MQTT      MQTTConfig `yaml:"mqtt"`
+	AgentID string     `yaml:"agent_id"` // Defaults to hostname if empty.
+	Adapter string     `yaml:"adapter"`  // BlueZ adapter, e.g. "hci0".
+	MQTT    MQTTConfig `yaml:"mqtt"`
 	// SharedSecret is the HMAC-SHA256 pre-shared key (hex or plain text).
 	SharedSecret string `yaml:"shared_secret"`
 	// HeartbeatSec is the interval between status heartbeats. Default: 30.
-	HeartbeatSec int `yaml:"heartbeat_sec"`
+	HeartbeatSec int    `yaml:"heartbeat_sec"`
 	LogLevel     string `yaml:"log_level"`
 }
 

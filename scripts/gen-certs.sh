@@ -8,12 +8,18 @@
 # Examples:
 #   ./scripts/gen-certs.sh certs router-01 router-02 controller-01
 #   ./scripts/gen-certs.sh /etc/ble-agent/certs router-01
+#
+# Environment variables:
+#   BROKER_HOSTNAME - Hostname for broker certificate (default: mqtt-broker)
+#   BROKER_IPS      - Comma-separated IPs for broker SAN (e.g., "192.168.1.5,10.0.0.5")
 
 set -euo pipefail
 
 OUTDIR="${1:-certs}"
 shift || true
 ENTITIES=("${@:-router-01 controller-01}")
+BROKER_HOSTNAME="${BROKER_HOSTNAME:-mqtt-broker}"
+BROKER_IPS="${BROKER_IPS:-}"
 
 mkdir -p "${OUTDIR}"
 
@@ -22,6 +28,10 @@ KEYSIZE=4096
 
 echo "==> Output directory: ${OUTDIR}"
 echo "==> Entities: ${ENTITIES[*]}"
+echo "==> Broker hostname: ${BROKER_HOSTNAME}"
+if [[ -n "${BROKER_IPS}" ]]; then
+  echo "==> Broker IPs: ${BROKER_IPS}"
+fi
 echo ""
 
 # ─── Certificate Authority ────────────────────────────────────────────────────
@@ -41,17 +51,52 @@ fi
 if [[ ! -f "${OUTDIR}/broker.crt" ]]; then
   echo "--- Generating broker certificate"
   openssl genrsa -out "${OUTDIR}/broker.key" ${KEYSIZE}
+  
+  # Create a config file with Subject Alternative Names (SANs)
+  # This allows the certificate to be valid for both hostnames and IP addresses
+  cat > "${OUTDIR}/broker-san.cnf" <<EOF
+[req]
+distinguished_name = req_distinguished_name
+req_extensions = v3_req
+prompt = no
+
+[req_distinguished_name]
+CN = ${BROKER_HOSTNAME}
+O = PowerView
+OU = BLE
+
+[v3_req]
+subjectAltName = @alt_names
+
+[alt_names]
+DNS.1 = ${BROKER_HOSTNAME}
+DNS.2 = localhost
+IP.1 = 127.0.0.1
+EOF
+
+  # Add user-specified IPs to SANs
+  if [[ -n "${BROKER_IPS}" ]]; then
+    IFS=',' read -ra IPS <<< "${BROKER_IPS}"
+    IP_IDX=2
+    for IP in "${IPS[@]}"; do
+      echo "IP.${IP_IDX} = ${IP}" >> "${OUTDIR}/broker-san.cnf"
+      ((IP_IDX++))
+    done
+  fi
+  
   openssl req -new \
     -key "${OUTDIR}/broker.key" \
     -out "${OUTDIR}/broker.csr" \
-    -subj "/CN=mqtt-broker/O=PowerView/OU=BLE"
+    -config "${OUTDIR}/broker-san.cnf"
   openssl x509 -req -days ${DAYS} \
     -in  "${OUTDIR}/broker.csr" \
     -CA  "${OUTDIR}/ca.crt" \
     -CAkey "${OUTDIR}/ca.key" \
     -CAcreateserial \
+    -extensions v3_req \
+    -extfile "${OUTDIR}/broker-san.cnf" \
     -out "${OUTDIR}/broker.crt"
-  rm -f "${OUTDIR}/broker.csr"
+  rm -f "${OUTDIR}/broker.csr" "${OUTDIR}/broker-san.cnf"
   echo "    Broker certificate: ${OUTDIR}/broker.crt"
 fi
 

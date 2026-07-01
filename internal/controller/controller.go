@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Ernovation/ble-agent/internal/protocol"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"github.com/google/uuid"
-	"github.com/Ernovation/ble-agent/internal/protocol"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -40,19 +40,19 @@ type EventHandler func(agentID string, msgType protocol.MessageType, correlID st
 
 // Controller manages the MQTT connection and tracks all connected agents.
 type Controller struct {
-	cfg     Config
-	secret  []byte
-	mqtt    *mqttClient
+	cfg    Config
+	secret []byte
+	mqtt   *mqttClient
 
 	agentsMu sync.RWMutex
 	agents   map[string]*AgentInfo // agentID -> info
 
 	// eventHandlers are called for every inbound agent event.
-	handlersMu   sync.RWMutex
+	handlersMu    sync.RWMutex
 	eventHandlers []EventHandler
 
 	// pendingReplies allows SendCommand callers to await a specific correlID reply.
-	replyMu      sync.Mutex
+	replyMu        sync.Mutex
 	pendingReplies map[string]chan *protocol.Envelope // correlID -> reply channel
 }
 

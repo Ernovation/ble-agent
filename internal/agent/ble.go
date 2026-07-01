@@ -13,12 +13,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Ernovation/ble-agent/internal/protocol"
 	"github.com/godbus/dbus/v5"
 	"github.com/muka/go-bluetooth/api"
 	"github.com/muka/go-bluetooth/bluez/profile/adapter"
 	"github.com/muka/go-bluetooth/bluez/profile/device"
 	"github.com/muka/go-bluetooth/bluez/profile/gatt"
-	"github.com/Ernovation/ble-agent/internal/protocol"
 	log "github.com/sirupsen/logrus"
 )
 
@@ -41,8 +41,8 @@ func charKey(address, svcUUID, charUUID string) string {
 // read/write/notify do not need to re-traverse the service hierarchy every time.
 type deviceCache struct {
 	dev   *device.Device1
-	svcs  map[string]*gatt.GattService1           // svcUUID (upper) -> service
-	chars map[string]*gatt.GattCharacteristic1    // charKey -> characteristic
+	svcs  map[string]*gatt.GattService1        // svcUUID (upper) -> service
+	chars map[string]*gatt.GattCharacteristic1 // charKey -> characteristic
 }
 
 // BLEManager wraps the BlueZ adapter and all connected peripherals.
@@ -52,7 +52,7 @@ type BLEManager struct {
 	adapter   *adapter.Adapter1
 
 	mu         sync.RWMutex
-	devCache   map[string]*deviceCache    // upper MAC -> cache
+	devCache   map[string]*deviceCache       // upper MAC -> cache
 	notifyCtxs map[string]context.CancelFunc // charKey -> cancel
 
 	scanCancel context.CancelFunc
@@ -67,6 +67,12 @@ func NewBLEManager(adapterID string, eventFn func(BLEEvent)) (*BLEManager, error
 	a, err := adapter.GetAdapter(adapterID)
 	if err != nil {
 		return nil, fmt.Errorf("get adapter %q: %w", adapterID, err)
+	}
+	// Stop any ongoing discovery from previous sessions or other processes.
+	if err := a.StopDiscovery(); err != nil {
+		if !strings.Contains(err.Error(), "No discovery started") {
+			log.WithError(err).Warn("ble: StopDiscovery on init (non-fatal)")
+		}
 	}
 	// Flush stale cached devices so the adapter starts clean.
 	if err := a.FlushDevices(); err != nil {
@@ -127,6 +133,17 @@ func (m *BLEManager) StartScan(
 		m.scanCancel = nil
 	}
 	m.mu.Unlock()
+
+	// Ensure discovery is stopped at the adapter level before starting a new scan.
+	// This handles cases where discovery is running from a previous session or another process.
+	if err := m.adapter.StopDiscovery(); err != nil {
+		// Ignore "No discovery started" error - this is expected if nothing was running.
+		if !strings.Contains(err.Error(), "No discovery started") {
+			log.WithError(err).Warn("ble: StopDiscovery (non-fatal)")
+		}
+	}
+	// Give BlueZ a moment to fully stop discovery.
+	time.Sleep(100 * time.Millisecond)
 
 	discFilter := &adapter.DiscoveryFilter{Transport: "le"}
 	if filter != nil {
@@ -481,7 +498,7 @@ func (m *BLEManager) Subscribe(ctx context.Context, correlID, address, svcUUID, 
 
 		go func() {
 			defer func() {
-				char.StopNotify()            //nolint:errcheck
+				char.StopNotify()              //nolint:errcheck
 				char.UnwatchProperties(propCh) //nolint:errcheck
 				m.mu.Lock()
 				delete(m.notifyCtxs, ck)
@@ -687,8 +704,8 @@ func (m *BLEManager) emitDiscoverError(correlID, address string, err error) {
 // ─── GATT helpers ─────────────────────────────────────────────────────────────
 
 type serviceEnum struct {
-	proto      []protocol.GATTService
-	svcObjects map[string]*gatt.GattService1
+	proto       []protocol.GATTService
+	svcObjects  map[string]*gatt.GattService1
 	charObjects map[string]*gatt.GattCharacteristic1 // charKey -> char
 }
 
@@ -713,9 +730,9 @@ func enumerateServices(dev *device.Device1) (*serviceEnum, error) {
 
 	// Build a map of services.
 	type svcInfo struct {
-		obj    *gatt.GattService1
-		uuid   string
-		chars  []protocol.GATTCharacteristic
+		obj   *gatt.GattService1
+		uuid  string
+		chars []protocol.GATTCharacteristic
 	}
 	services := make(map[dbus.ObjectPath]*svcInfo)
 
@@ -858,11 +875,11 @@ func waitServicesResolved(ctx context.Context, dev *device.Device1) error {
 // buildScanResult converts BlueZ device properties into a protocol ScanResultEvt.
 func buildScanResult(props *device.Device1Properties) protocol.ScanResultEvt {
 	r := protocol.ScanResultEvt{
-		Address:      props.Address,
-		AddrType:     props.AddressType,
-		Name:         props.Name,
-		RSSI:         props.RSSI,
-		TxPower:      props.TxPower,
+		Address:  props.Address,
+		AddrType: props.AddressType,
+		Name:     props.Name,
+		RSSI:     props.RSSI,
+		TxPower:  props.TxPower,
 		// Note: BlueZ Device1Properties doesn't expose Connectable field
 		ServiceUUIDs: props.UUIDs,
 	}
